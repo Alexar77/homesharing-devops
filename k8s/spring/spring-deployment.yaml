@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name:  spring-deployment
+  namespace: default
+  labels:
+    app: spring
+spec:
+  selector:
+    matchLabels:
+      app: spring
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: spring
+    spec:
+      containers:
+      - name:  spring
+        image:  ghcr.io/your-github-user/homesharing-app:latest  # your own image
+        livenessProbe:
+          httpGet:
+            path: "/actuator/health/liveness"
+            port: 8080
+          failureThreshold: 20
+          periodSeconds: 10
+          initialDelaySeconds: 30
+        readinessProbe:
+            httpGet:
+              path: "/actuator/health/readiness"
+              port: 8080
+            failureThreshold: 10
+            periodSeconds: 10
+            initialDelaySeconds: 30
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 512Mi
+        envFrom:
+        - secretRef:
+            name: app-credentials           # the first administrator
+            optional: true
+        env:
+        - name: SPRING_DATASOURCE_URL
+          value: jdbc:postgresql://postgres:5432/HomeSharing
+        - name: SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT
+          value: org.hibernate.dialect.PostgreSQLDialect
+        - name: SPRING_DATASOURCE_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: PGUSER
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-credentials
+              key: PGPASSWORD
+        - name: MINIO_ENDPOINT              # URL used in application.properties
+          value: http://minio:9000
+        - name: MINIO_ACCESS_KEY            # maps to MINIO_ROOT_USER secret
+          valueFrom:
+            secretKeyRef:
+              name: minio-credentials
+              key: MINIO_ROOT_USER
+        - name: MINIO_SECRET_KEY            # maps to MINIO_ROOT_PASSWORD secret
+          valueFrom:
+            secretKeyRef:
+              name: minio-credentials
+              key: MINIO_ROOT_PASSWORD
+        ports:
+        - containerPort:  8080
+          name:  spring
+      imagePullSecrets:
+      - name: registry-credentials

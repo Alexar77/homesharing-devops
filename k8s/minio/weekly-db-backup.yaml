@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: weekly-db-backup
+spec:
+  schedule: "0 1 * * 0"          # every Sunday at 01:00
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: db-backup
+              image: postgres:16-alpine
+              envFrom:
+                - secretRef:
+                    name: minio-credentials
+                - secretRef:
+                    name: postgres-credentials
+              env:
+                - name: MINIO_ENDPOINT
+                  value: "http://minio:9000"
+                - name: BUCKET
+                  value: "backups"
+                - name: PGHOST
+                  value: "postgres"
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -euo pipefail
+
+                  # lightweight install of MinIO client
+                  apk add --no-cache curl
+                  curl -fsSLo /usr/local/bin/mc https://dl.min.io/client/mc/release/linux-amd64/mc
+                  chmod +x /usr/local/bin/mc
+
+                  FILENAME="db-$(date +%F).sql.gz"
+
+                  # create dump → compress
+                  pg_dump --clean --if-exists "$PGDATABASE" \
+                    | gzip > "/tmp/$FILENAME"
+
+                  # upload to MinIO
+                  mc alias set backup "$MINIO_ENDPOINT" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+                  mc mb --ignore-existing "backup/$BUCKET"
+                  mc cp "/tmp/$FILENAME" "backup/$BUCKET/"
+
+                  echo "✅ Backup uploaded as $FILENAME"

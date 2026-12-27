@@ -1,0 +1,4 @@
+.dockerconfig.json
+
+# Real logins stay on your computer
+k8s/secrets/*.yaml
